@@ -1,0 +1,133 @@
+/* Night: the site's dark theme, built on the logo greens */
+:root {
+	--brand: #008f46;
+	--brand-deep: #016837;
+	--accent: #3fcf83; /* green for text */
+	--bg: #08110d;
+	--surface: #0f1b16;
+	--surface-2: #15241d;
+	--line: #1f3329;
+	--text: #ecf5ef;
+	--muted: #8ea597;
+	--danger: #ff7a7a;
+	--gutter: 16px; /* inside dialogs and forms */
+	/* Page sides: room for a 240px side bar on wide screens, shrinking to 16px on phones */
+	--page-gutter: clamp(16px, calc((100vw - 700px) * 0.45), 240px);
+	--radius: 5px;
+	color-scheme: dark;
+}
+
+/* Day: the site's original light colors */
+:root[data-theme='light'] {
+	--accent: #016837;
+	--bg: #f5f8f6;
+	--surface: #ffffff;
+	--surface-2: #e8f4ed;
+	--line: #dfe7e2;
+	--text: #13261b;
+	--muted: #5d6f64;
+	--danger: #c62828;
+	color-scheme: light;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	min-height: 100vh;
+	background: var(--bg);
+	color: var(--text);
+	font: 16px/1.4 Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+	margin: 0;
+	font-weight: 650;
+	line-height: 1.2;
+	letter-spacing: -0.015em;
+}
+
+button,
+input,
+textarea,
+select {
+	font: inherit;
+	color: inherit;
+}
+button {
+	cursor: pointer;
+}
+
+/* ---------- Shared form pieces ---------- */
+.field {
+	display: block;
+	margin-top: 14px;
+	color: var(--muted);
+	font-size: 0.85rem;
+	font-weight: 600;
+}
+.field input,
+.field textarea,
+.field select {
+	display: block;
+	width: 100%;
+	min-height: 44px;
+	margin-top: 5px;
+	padding: 10px 12px;
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	font-size: 16px; /* 16px stops iOS from zooming on focus */
+	font-weight: 400;
+}
+.primary {
+	min-height: 44px;
+	margin-top: 16px;
+	padding: 10px 20px;
+	border: 0;
+	border-radius: var(--radius);
+	background: var(--brand);
+	color: #fff;
+	font-weight: 700;
+}
+.primary:hover {
+	background: var(--brand-deep);
+}
+.primary:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+.text-btn {
+	min-height: 44px;
+	padding: 8px 0;
+	background: none;
+	border: 0;
+	color: var(--accent);
+	font-size: 0.9rem;
+	font-weight: 600;
+	text-decoration: none;
+}
+.text-btn.danger {
+	color: var(--danger);
+}
+.message {
+	min-height: 1.4em;
+	margin: 10px 0 0;
+	color: var(--accent);
+	font-size: 0.9rem;
+}
+.message.error {
+	color: var(--danger);
+}

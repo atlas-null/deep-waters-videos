@@ -1,0 +1,9 @@
+project_id = "sgjezlsmbkiggjutyosj"
+
+# Both functions do their own checks: mux-admin relies on the table's row level security,
+# and mux-webhook verifies Mux's signature (Mux has no Supabase login).
+[functions.mux-admin]
+verify_jwt = false
+
+[functions.mux-webhook]
+verify_jwt = false

@@ -1,80 +1,90 @@
 # Deep Waters Grappling – Practice Videos
 
-A simple app for practice videos, listed by date with the newest first.
+The gym's practice videos at [videos.deepwatersgrappling.com](https://videos.deepwatersgrappling.com), newest first. Anyone can watch. Only the admin can add, edit or delete.
 
-- **Anyone with the link** can watch.
-- **Only the admin** can add or delete videos.
-- Videos are stored on **YouTube as unlisted videos**. This app only keeps the links, so there's no video hosting to pay for.
-- It works on iPhone as a **home-screen app**. You don't need the App Store.
-
-You can preview it right away: open `index.html` through any web server and it runs in **demo mode** with sample videos.
-
----
-
-## One-time setup (about 15 minutes)
-
-### 1. Create the free database (Supabase)
-1. Go to **supabase.com**, sign up and click **New project**. Any name and password will do, and the free plan is fine.
-2. When it's ready, open **SQL Editor → New query**.
-3. Open `supabase-setup.sql` and replace both copies of `admin@example.com` with the admin's real email. Paste the whole file into the editor and click **Run**.
-
-### 2. Create the admin login
-1. In Supabase, go to **Authentication → Users → Add user → Create new user**.
-2. Enter the **same email** you put in the SQL file, choose a password and tick **Auto Confirm User**.
-3. Go to **Authentication → Sign In / Providers** (called "Providers" or "Settings" in some versions) and **turn off "Allow new users to sign up"**. Now nobody else can make an account.
-
-### 3. Connect the app to the database
-1. In Supabase, go to **Project Settings → API** (or **Data API / API Keys**).
-2. Copy the **Project URL** and the **anon public** key. The anon key is meant to be public, so it's safe in a website.
-3. Paste both into `config.js`.
-
-### 4. Put the app online (free)
-- **Easiest option:** go to **app.netlify.com/drop** and drag the whole `deep-waters-videos` folder onto the page. You'll get a link like `https://something.netlify.app`. Create a free Netlify account so the site doesn't expire, and you can rename it in Site settings.
-- Any static host also works: GitHub Pages, Cloudflare Pages or Vercel.
-
-### 5. Install it on your iPhone
-1. Open the link in **Safari**.
-2. Tap the **Share** button (the square with an arrow), then tap **Add to Home Screen**, then **Add**.
-3. It now has its own "Deep Waters" icon and opens full screen like an app.
-
-Send the same link to teammates so they can do the same.
-
----
-
-## Adding a practice video (admin)
-
-1. **Upload to YouTube.** In the YouTube app, tap **+** → **Video** and pick the clip. Before publishing, set **Visibility** to **Unlisted**.
-2. **Copy the link.** Open the video, tap **Share** → **Copy link**.
-3. **Add it to the app.**
-   1. In the app, scroll to the bottom and tap **Admin**, then log in. You stay logged in on that phone.
-   2. Paste the link into **YouTube link**. A thumbnail preview confirms it's valid.
-   3. Fill in a title, the practice date (it defaults to today) and any notes, then tap **Add video**.
-
-To remove a video from the app, tap **Delete** on it while logged in. This doesn't delete it from YouTube.
-
----
-
-## Files
-| File | What it is |
+| Part | Service |
 |---|---|
-| `index.html` | The page and its iPhone home-screen settings |
-| `app.js` | All the app logic |
-| `styles.css` | Look and feel |
-| `config.js` | **Your Supabase URL and key. The only file you need to edit** |
-| `supabase-setup.sql` | Creates the database table and the "only admin can edit" rules |
-| `manifest.webmanifest`, `*.png` | App name and icons |
+| Website (SvelteKit, built to static files) | GitHub Pages |
+| Video list, admin login, two small server functions | Supabase |
+| Video hosting | Mux. Older clips play from YouTube or Google Drive |
 
-## How security works
-The "only admin can add or delete" rule is enforced by the database itself (Supabase Row Level Security), not just by hiding buttons. Even someone who reads the page's code can only *view* the list. Note that unlisted YouTube videos can be watched by anyone who has their link, which matches "anyone can watch".
+## Run it on your computer
 
----
+Needs Node 24 or newer.
 
-## Google Drive practices
-`drive-practices.json` lists practices imported from the gym's shared Google Drive folder (currently **May through November 2026**). Each Drive practice folder appears as one entry, using the folder's name. All its videos (including any in a `Media` subfolder) can be played as Clip 1, Clip 2, and so on. Photos are skipped. The files must stay shared as "Anyone with the link can view."
+```sh
+npm install
+npm run dev      # local site, using the live video list
+npm run check    # type check
+npm test         # unit tests
+npm run build    # what gets deployed, in build/
+```
 
-These entries are read-only in the app. To add more months, ask Claude to import them, or add entries to `drive-practices.json` in the same format.
+Logging in as admin on the local site changes the **live** list.
 
-## Adding videos with YouTube links
-In the app, tap **Admin**, log in, and fill in the form. Pick the **Type** (Practice, Open Mat, Event or Seminar); Fridays default to Open Mat. Videos with the same date and type are grouped into one practice card, and each video becomes a clip named after the "Clip name" you enter (for example "Advanced" or "All Levels"). For events and seminars, the first clip's name becomes the card title (for example "11/28/26 NAGA Orlando"). In the player, the admin can change a practice's type, **edit** a clip (link, name, date, type, notes) or delete a single clip.
+## Switching the live site to this version
 
-If your database was created before December 2026, run the "Session type" section at the bottom of `supabase-setup.sql` once in the Supabase SQL Editor.
+Do these in order. The old site keeps working until step 4.
+
+### 1. Update the database
+In Supabase, open **SQL Editor → New query**, paste `supabase/2-mux.sql` and click **Run**.
+
+For a brand-new Supabase project, run `supabase/1-setup.sql` first, create the admin user, turn off new sign-ups, and update `src/lib/config.ts` and `supabase/config.toml`.
+
+### 2. Create the Mux keys
+In the [Mux dashboard](https://dashboard.mux.com), under **Settings**:
+
+1. **Access Tokens:** create a token with **Mux Video** read and write access. Keep its ID and secret.
+2. **Webhooks:** create a webhook in the same environment, with this URL: `https://sgjezlsmbkiggjutyosj.supabase.co/functions/v1/mux-webhook`. Keep its signing secret.
+
+### 3. Deploy the server functions
+Run this from this folder, as someone with access to the Supabase project:
+
+```sh
+npx supabase login
+npx supabase link --project-ref sgjezlsmbkiggjutyosj
+npx supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... MUX_WEBHOOK_SECRET=...
+npx supabase functions deploy
+```
+
+### 4. Publish the site
+1. In the GitHub repo, go to **Settings → Pages** and set **Source** to **GitHub Actions**. Until this is changed, GitHub would publish the source code instead of the built site.
+2. Merge to `main` right after. `.github/workflows/deploy.yml` builds and publishes the site on every push to `main`.
+3. Check that the custom domain is still filled in on the Pages settings.
+
+### 5. Move the Google Drive clips to Mux
+Copy `.env.example` to `.env` and fill it in. Then:
+
+```sh
+npm run import-drive                       # lists what's left, changes nothing
+npm run import-drive -- --run --limit 5    # try a few first
+npm run import-drive -- --run              # the rest
+```
+
+Mux copies each file straight from Drive. Clips keep playing from Drive until their Mux copy is ready. You can stop and rerun it at any time. If Drive reports a daily limit, run it again the next day.
+
+Mux charges for minutes stored and watched, so check [its pricing](https://www.mux.com/pricing) before importing everything. Keep the Drive folder and `static/drive-practices.json`: the site uses that file to group and name these practices.
+
+YouTube clips aren't moved automatically. To move one, upload the original file on the Admin page and delete the YouTube clip.
+
+## Using it as the admin
+
+- **Add a video:** open **Admin** at the bottom of the page, log in, pick the file and fill in the form. Videos with the same date and type become one practice.
+- **Edit or delete:** while logged in, open a practice on the main page. The tools are under the player.
+- **Categories:** the second bar shows every tag and how many practices have it. Tags come from the practice type, from clip names such as MMA, Wrestling or All Levels, and from the tags you type in. A video with nothing to show beside its date says "Any", which isn't a category.
+
+## Where things are
+
+| Path | What it is |
+|---|---|
+| `src/routes/` | The main page and the admin page |
+| `src/lib/components/` | Navbar, category bar, video card, player |
+| `src/lib/practices.ts` | Grouping, tags and search |
+| `src/lib/library.svelte.ts` | Loading and saving |
+| `src/app.css` | Night and day colors |
+| `supabase/` | Database setup and the Mux functions |
+| `scripts/import-drive.mjs` | Google Drive import |
+
+## Security
+
+Supabase's row level security decides who can change anything, so hiding buttons isn't what protects the site. The key in `src/lib/config.ts` is meant to be public. The Mux secrets are stored only in Supabase, and in your own `.env`, which git ignores. Anyone with a video's link can watch it.

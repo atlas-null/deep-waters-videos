@@ -3,18 +3,17 @@
 	import type { Attachment } from 'svelte/attachments';
 	import { formatDate } from '#lib/dates.ts';
 	import { library } from '#lib/library.svelte.ts';
-	import { externalUrl } from '#lib/media.ts';
 	import type { Practice } from '#lib/practices.ts';
 	import PracticeAdmin from './PracticeAdmin.svelte';
 	import VideoPlayer from './VideoPlayer.svelte';
+	import Waves from './Waves.svelte';
 
 	// The practice to show, and what to do when it closes
 	let { practice, onclose }: { practice: Practice; onclose: () => void } = $props();
 
-	// The clip being watched (the first one until another is picked), and its outside link
+	// The clip being watched (the first one until another is picked)
 	let selected = $state<string | null>(null);
 	const clip = $derived(practice.clips.find((c) => c.key === selected) ?? practice.clips[0]);
-	const external = $derived(externalUrl(clip.source));
 
 	// Opens the popup and stops the page behind it from scrolling
 	const open: Attachment<HTMLDialogElement> = (dialog) => {
@@ -28,6 +27,9 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog {@attach open} {onclose} onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()} aria-labelledby="practice-title">
 	<div class="inner">
+		<!-- Waves along the bottom of everything in the pop-up, however tall the admin options make it -->
+		<div class="waves"><Waves /></div>
+
 		<header>
 			<div>
 				<h2 id="practice-title">{practice.title}</h2>
@@ -41,7 +43,7 @@
 		</header>
 
 		{#key clip.key + clip.source.kind}
-			<div class="player"><VideoPlayer source={clip.source} title="{practice.title}, {clip.name}" /></div>
+			<div class="player"><VideoPlayer {clip} title="{practice.title}, {clip.name}" /></div>
 		{/key}
 
 		<div class="details">
@@ -54,13 +56,8 @@
 			{/if}
 			{#if clip.notes}<p class="notes">{clip.notes}</p>{/if}
 			<p class="tags">{practice.tags.join(' · ')}</p>
-			{#if external}
-				<a class="text-btn" href={external} target="_blank" rel="noopener">
-					{clip.source.kind === 'drive' ? "Won't play? Open it in Google Drive" : 'Open in YouTube'}
-				</a>
-			{/if}
 			{#if library.isAdmin}
-				{#key `${practice.key}/${clip.key}/${clip.row?.id}`}
+				{#key `${practice.key}/${clip.key}`}
 					<PracticeAdmin {practice} {clip} onmoved={onclose} />
 				{/key}
 			{/if}
@@ -79,6 +76,16 @@
 		color: var(--text);
 		border: 0;
 		border-radius: 8px;
+	}
+	.inner {
+		position: relative;
+		isolation: isolate;
+	}
+	.waves {
+		position: absolute;
+		inset: auto 0 0;
+		z-index: -1;
+		height: min(70%, 420px);
 	}
 	dialog::backdrop {
 		background: rgb(0 0 0 / 0.75);
@@ -143,10 +150,6 @@
 		background: var(--brand);
 		border-color: var(--brand);
 		color: #fff;
-	}
-	.text-btn {
-		display: inline-flex;
-		align-items: center;
 	}
 	@media (max-width: 700px) {
 		dialog {

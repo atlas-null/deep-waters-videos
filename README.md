@@ -5,8 +5,8 @@ The gym's practice videos at [videos.deepwatersgrappling.com](https://videos.dee
 | Part | Service |
 |---|---|
 | Website (SvelteKit, built to static files) | GitHub Pages |
-| Video list, admin login, two small server functions | Supabase |
-| Video hosting | Mux. Older clips play from YouTube or Google Drive |
+| Video list, admin login, small server functions | Supabase |
+| Video hosting | Mux, for the last 3 months only |
 
 ## Run it on your computer
 
@@ -35,37 +35,38 @@ For a brand-new Supabase project, run `supabase/1-setup.sql` first, create the a
 In the [Mux dashboard](https://dashboard.mux.com), under **Settings**:
 
 1. **Access Tokens:** create a token with **Mux Video** read and write access. Keep its ID and secret.
-2. **Webhooks:** create a webhook in the same environment, with this URL: `https://sgjezlsmbkiggjutyosj.supabase.co/functions/v1/mux-webhook`. Keep its signing secret.
+2. **Webhooks:** create a webhook in the same environment, with this URL: `https://buihkbmxktoqtwixsunh.supabase.co/functions/v1/mux-webhook`. Keep its signing secret.
 
 ### 3. Deploy the server functions
 Run this from this folder, as someone with access to the Supabase project:
 
 ```sh
 npx supabase login
-npx supabase link --project-ref sgjezlsmbkiggjutyosj
-npx supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... MUX_WEBHOOK_SECRET=...
+npx supabase link --project-ref buihkbmxktoqtwixsunh
+npx supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... MUX_WEBHOOK_SECRET=... CLEANUP_SECRET=...
 npx supabase functions deploy
 ```
+
+`CLEANUP_SECRET` is a password you make up for step 6, for example with `openssl rand -hex 32`.
 
 ### 4. Publish the site
 1. In the GitHub repo, go to **Settings → Pages** and set **Source** to **GitHub Actions**. Until this is changed, GitHub would publish the source code instead of the built site.
 2. Merge to `main` right after. `.github/workflows/deploy.yml` builds and publishes the site on every push to `main`.
 3. Check that the custom domain is still filled in on the Pages settings.
 
-### 5. Move the Google Drive clips to Mux
-Copy `.env.example` to `.env` and fill it in. Then:
+### 5. Move the YouTube clips to Mux
+Clips that were added as YouTube links can't be played on the site. To move one, upload the original file on the Admin page and delete the YouTube clip.
 
-```sh
-npm run import-drive                       # lists what's left, changes nothing
-npm run import-drive -- --run --limit 5    # try a few first
-npm run import-drive -- --run              # the rest
-```
+### 6. Turn on the 3-month cleanup
+**A video deleted from Mux can't be recovered.** First make sure the gym has its own copy of every video.
 
-Mux copies each file straight from Drive. Clips keep playing from Drive until their Mux copy is ready. You can stop and rerun it at any time. If Drive reports a daily limit, run it again the next day.
+Then open `supabase/3-rotation.sql`, replace `PASTE_CLEANUP_SECRET` with the secret from step 3, and run it in the Supabase SQL Editor. Don't commit the file with the real secret in it.
 
-Mux charges for minutes stored and watched, so check [its pricing](https://www.mux.com/pricing) before importing everything. Keep the Drive folder and `static/drive-practices.json`: the site uses that file to group and name these practices.
+## The 3-month window
 
-YouTube clips aren't moved automatically. To move one, upload the original file on the Admin page and delete the YouTube clip.
+The site shows practices from the 3 months before the newest video. Older ones disappear from the site, and once a day the cleanup deletes them from Mux. Their database rows are kept.
+
+To change the 3 months, edit `MONTHS_KEPT` in `src/lib/dates.ts` and the interval in `supabase/3-rotation.sql`.
 
 ## Using it as the admin
 
@@ -83,8 +84,7 @@ YouTube clips aren't moved automatically. To move one, upload the original file 
 | `src/lib/library.svelte.ts` | Loading and saving |
 | `src/app.css` | Night and day colors |
 | `supabase/` | Database setup and the Mux functions |
-| `scripts/import-drive.mjs` | Google Drive import |
 
 ## Security
 
-Supabase's row level security decides who can change anything, so hiding buttons isn't what protects the site. The key in `src/lib/config.ts` is meant to be public. The Mux secrets are stored only in Supabase, and in your own `.env`, which git ignores. Anyone with a video's link can watch it.
+Supabase's row level security decides who can change anything, so hiding buttons isn't what protects the site. The key in `src/lib/config.ts` is meant to be public. The Mux secrets are stored only in Supabase. Anyone with a video's link can watch it.

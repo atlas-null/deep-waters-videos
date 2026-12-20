@@ -3,27 +3,23 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import Navbar from '#lib/components/Navbar.svelte';
-	import { confirmDate, mmddyy, todayYMD } from '#lib/dates.ts';
+	import { confirmDate, mmddyy, MONTHS_KEPT, todayYMD } from '#lib/dates.ts';
 	import { library } from '#lib/library.svelte.ts';
-	import { defaultTypeFor, parseTags, TYPES, type SessionType } from '#lib/practices.ts';
+	import { ANY, CHOICES, choiceFields } from '#lib/practices.ts';
 
 	// Login form
 	let email = $state('');
 	let password = $state('');
 
-	// Upload form
+	// Upload form: the video, its date and its type
 	let files = $state<FileList>();
 	let date = $state('');
-	let pickedType = $state<SessionType | null>(null);
-	let name = $state('');
-	let tags = $state('');
-	let notes = $state('');
 
-	// Fridays default to Open Mat until a type is picked by hand.
-	const type = $derived(pickedType ?? defaultTypeFor(date));
+	// The type starts on Any (greyed out): left alone, the video gets no tag
+	let choice = $state(ANY);
 
-	// Competitions and seminars are named after the event
-	const named = $derived(type === 'event' || type === 'seminar');
+	// The chosen video's file name, shown on its button
+	const file = $derived(files?.[0]);
 
 	// Progress and messages
 	let busy = $state(false);
@@ -67,34 +63,22 @@
 		e.preventDefault();
 
 		// Stop if there's no file, or the date was a mistake
-		const file = files?.[0];
-		if (!file || !confirmDate(date)) return;
+		if (!file || !confirmDate(date, library.cutoff)) return;
 
 		// Lock the form and show the progress bar
 		busy = true;
 		progress = 0;
 		say('Uploading… keep this page open.');
 
-		// Send the video with everything filled in on the form
+		// Send the video, named after its date
 		try {
-			await library.upload(
-				file,
-				{
-					title: name.trim() || mmddyy(date),
-					notes: notes.trim() || null,
-					practice_date: date,
-					session_type: type,
-					tags: parseTags(tags)
-				},
-				(percent) => (progress = percent)
-			);
+			await library.upload(file, { title: mmddyy(date), practice_date: date, ...choiceFields(choice) }, (percent) => (progress = percent));
 
 			// Tell the admin it worked
-			say(`Uploaded to ${mmddyy(date)} ${TYPES[type]}. It appears on the site when Mux finishes processing it.`);
+			say(`Uploaded ${mmddyy(date)} ${choice || 'Any'}. It shows on the site once Mux has processed it.`);
 
-			// Keep the date, type and tags so the next clip of the same practice is quick to add.
-			files = new DataTransfer().files; // clears the file picker
-			name = notes = '';
+			// Keep the date and type, so the next clip of the same practice is quick to add
+			files = new DataTransfer().files; // clears the chosen file
 		} catch (err) {
 			say(`Upload failed: ${err instanceof Error ? err.message : err}`, true);
 		} finally {
@@ -116,25 +100,24 @@
 			<button type="button" class="text-btn" disabled={busy} onclick={() => library.logout()}>Log out</button>
 		</div>
 		<form onsubmit={upload} autocomplete="off">
-			<label class="field">Video file <input type="file" accept="video/*" bind:files required disabled={busy} /></label>
-			<label class="field">Date filmed <input type="date" bind:value={date} required /></label>
+			<!-- A button that opens the file picker; the real file input is hidden inside it -->
+			<label class={['choose', busy && 'disabled']}>
+				<input type="file" accept="video/*" bind:files required disabled={busy} />
+				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M5 20h14" /></svg>
+				<span>{file ? file.name : 'Choose video'}</span>
+			</label>
+			<label class="field">Date <input type="date" bind:value={date} required /></label>
 			<label class="field">
 				Type
-				<select bind:value={() => type, (t) => (pickedType = t)}>
-					{#each Object.entries(TYPES) as [value, label] (value)}<option {value}>{label}</option>{/each}
+				<select bind:value={choice} class={{ empty: choice === ANY }}>
+					<option value={ANY}>Any</option>
+					{#each CHOICES as option (option)}<option>{option}</option>{/each}
 				</select>
 			</label>
-			<label class="field">
-				{named ? 'Event or clip name' : 'Clip name'} (optional)
-				<input bind:value={name} maxlength="120" placeholder={named ? 'NAGA Orlando' : 'Advanced, All Levels, Round 1'} />
-			</label>
-			<label class="field">Tags, separated by commas (optional) <input bind:value={tags} placeholder="Knee Cut, Sparring" /></label>
-			<label class="field">Notes (optional) <textarea bind:value={notes} rows="2" maxlength="1000" placeholder="What was covered"></textarea></label>
-			<p class="hint">Videos with the same date and type are grouped into one practice.</p>
-			<button class="primary" disabled={busy}>Upload video</button>
+			<button class="primary" disabled={busy}>Upload</button>
 			{#if progress !== null}<progress max="100" value={progress} aria-label="Upload progress"></progress>{/if}
 		</form>
-		<p class="hint">To edit or delete a video, open it on the <a href={resolve('/')}>main page</a> while logged in.</p>
+		<p class="hint">Videos are removed after {MONTHS_KEPT} months. To edit one, open it on the <a href={resolve('/')}>main page</a>.</p>
 	{:else}
 		<h1>Admin login</h1>
 		<form onsubmit={login}>
@@ -167,6 +150,53 @@
 	}
 	.hint a {
 		color: var(--accent);
+	}
+	/* The choose-video button, styled like the form's fields */
+	.choose {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 48px;
+		margin-top: 16px;
+		padding: 0 14px;
+		background: var(--surface);
+		border: 1px dashed var(--line);
+		border-radius: var(--radius);
+		cursor: pointer;
+	}
+	.choose:hover {
+		border-color: var(--brand);
+	}
+	.choose:has(:focus-visible) {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.choose.disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.choose span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.choose svg {
+		flex: none;
+		fill: none;
+		stroke: var(--accent);
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	/* Hidden, but still there for the keyboard and for the "required" check */
+	.choose input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+		pointer-events: none;
 	}
 	progress {
 		display: block;

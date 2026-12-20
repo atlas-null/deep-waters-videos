@@ -6,6 +6,8 @@
 	import PracticeCard from '#lib/components/PracticeCard.svelte';
 	import PracticeDialog from '#lib/components/PracticeDialog.svelte';
 	import { library } from '#lib/library.svelte.ts';
+	import { EMAIL, INSTAGRAM, WEBSITE } from '#lib/config.ts';
+	import { MONTHS_KEPT } from '#lib/dates.ts';
 	import { countTags, hasTag, searchPractices, type Practice } from '#lib/practices.ts';
 
 	// What the visitor has picked
@@ -68,7 +70,25 @@
 	{/if}
 </main>
 
-<footer><a class="text-btn" href={resolve('/admin')}>Admin</a></footer>
+<footer>
+	<!-- The gym's socials -->
+	<div class="socials">
+		<a href={INSTAGRAM.url} target="_blank" rel="noopener">
+			<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.5 6.5h.01" /></svg>
+			{INSTAGRAM.handle}
+		</a>
+		<a href={WEBSITE.url} target="_blank" rel="noopener">
+			<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" /></svg>
+			{WEBSITE.name}
+		</a>
+		<a href="mailto:{EMAIL}">
+			<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 6.5 8.5 6.5 8.5-6.5" /></svg>
+			{EMAIL}
+		</a>
+	</div>
+	<p>Videos stay here for {MONTHS_KEPT} months.</p>
+	<a class="admin" href={resolve('/admin')}>Admin</a>
+</footer>
 
 {#if open}
 	<PracticeDialog practice={open} onclose={() => (openKey = null)} />
@@ -90,7 +110,10 @@
 		position: sticky;
 		top: 0;
 		z-index: 10;
-		background: var(--bg);
+		/* See-through, so the glow shows behind it; what scrolls under it is blurred */
+		background: color-mix(in srgb, var(--bg) 72%, transparent);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
 		border-bottom: 1px solid var(--line);
 	}
 	main {
@@ -130,12 +153,46 @@
 	}
 	footer {
 		padding: 20px var(--gutter) calc(env(safe-area-inset-bottom) + 24px);
+		color: var(--muted);
+		font-size: 0.9rem;
 		text-align: center;
 	}
-	footer a {
+	footer p {
+		margin: 0 0 4px;
+	}
+
+	/* Socials: small icons with their names, side by side */
+	.socials {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 4px 24px;
+		margin-bottom: 8px;
+	}
+	.socials a {
 		display: inline-flex;
 		align-items: center;
+		gap: 8px;
+		min-height: 44px;
+		color: var(--text);
+		text-decoration: none;
+	}
+	.socials a:hover {
+		color: var(--accent);
+	}
+	.socials svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.admin {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
 		padding: 8px 16px;
-		color: var(--muted);
+		color: inherit;
+		text-decoration: none;
 	}
 </style>

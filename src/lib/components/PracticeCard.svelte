@@ -8,7 +8,7 @@
 	let { practice, list = false, onopen }: { practice: Practice; list?: boolean; onopen: () => void } = $props();
 
 	// Clips still processing have no picture yet, so use the first one that does.
-	const src = $derived(practice.clips.map((c) => thumbnail(c.source)).find(Boolean));
+	const src = $derived(practice.clips.map((c) => thumbnail(c)).find(Boolean));
 
 	// The text shown beside the date
 	const tags = $derived(tagLabel(practice));

@@ -1,18 +1,18 @@
 // The videos, who's logged in, and every change the admin can make.
 import { createUpload } from '@mux/upchunk';
 import { createClient } from '@supabase/supabase-js';
-import { asset } from '$app/paths';
 
 // This project's code
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from './config.ts';
+import { rotationCutoff } from './dates.ts';
 import {
 	buildPractices,
-	playableOnly,
+	inRotation,
 	type Clip,
-	type DrivePractice,
 	type Practice,
 	type SessionType,
-	type VideoRow
+	type VideoRow,
+	withoutPending
 } from './practices.ts';
 
 // Connection to Supabase
@@ -21,7 +21,6 @@ const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // What the admin fills in when adding a video
 export interface NewVideo {
 	title: string;
-	notes: string | null;
 	practice_date: string;
 	session_type: SessionType;
 	tags: string[];
@@ -33,13 +32,16 @@ class Library {
 	isAdmin = $state(false);
 	status = $state<'loading' | 'ready' | 'error'>('loading');
 
-	// The raw data from both sources
+	// The raw data from the database
 	#rows = $state.raw<VideoRow[]>([]);
-	#drive = $state.raw<DrivePractice[]>([]);
 
-	// The practices built from that data; visitors only see the playable ones
-	#all = $derived(buildPractices(this.#rows, this.#drive));
-	practices = $derived(this.isAdmin ? this.#all : playableOnly(this.#all));
+	// The practices from the last 3 months; visitors don't see unfinished uploads
+	#all = $derived(buildPractices(this.#rows));
+	#recent = $derived(inRotation(this.#all));
+	practices = $derived(this.isAdmin ? this.#recent : withoutPending(this.#recent));
+
+	// The oldest date still shown
+	cutoff = $derived(rotationCutoff(this.#all.map((p) => p.date)));
 
 	/** Starts following the login state. Returns a function that stops. */
 	watchLogin() {
@@ -52,20 +54,16 @@ class Library {
 		return () => data.subscription.unsubscribe();
 	}
 
+	// Gets the latest videos from the database
 	async load() {
-		// If one source fails, still show the other.
-		const [rows, drive] = await Promise.allSettled([fetchRows(), fetchDrive()]);
-
-		// Videos from the database
-		if (rows.status === 'fulfilled') this.#rows = rows.value;
-		else console.error(rows.reason);
-
-		// Practices from Google Drive
-		if (drive.status === 'fulfilled') this.#drive = drive.value;
-		else console.error(drive.reason);
-
-		// Only show an error if there is nothing to display
-		this.status = this.#rows.length || this.#drive.length ? 'ready' : rows.status === 'rejected' ? 'error' : 'ready';
+		try {
+			this.#rows = await fetchRows();
+			this.status = 'ready';
+		} catch (err) {
+			// Keep showing the videos we already have, if any
+			console.error(err);
+			if (!this.#rows.length) this.status = 'error';
+		}
 	}
 
 	// Logs the admin in
@@ -108,46 +106,14 @@ class Library {
 		await this.load();
 	}
 
-	/** Type and tags belong to the whole practice, so they're saved on all of its clips. */
-	async updatePractice(practice: Practice, fields: { session_type: SessionType; tags: string[] }) {
-		// Drive clips get a database row the first time they're edited.
-		const missing = practice.clips.filter((c) => !c.row && c.driveId);
-
-		// Create the missing rows
-		if (missing.length) {
-			// Save them with the new type and tags already filled in
-			const { error } = await db.from('videos').upsert(
-				missing.map((c) => ({
-					title: c.name,
-					practice_date: practice.date,
-					drive_id: c.driveId,
-					drive_folder_id: practice.driveFolderId,
-					...fields
-				})),
-				{ onConflict: 'drive_id' }
-			);
-			if (error) throw new Error(error.message);
-		}
-
-		// Update the clips that already had a row
-		const ids = practice.clips.flatMap((c) => (c.row ? [c.row.id] : []));
-		if (ids.length) await updateRows(ids, fields);
-
-		// Refresh the list
-		await this.load();
-	}
-
-	// Saves the name, notes and date of one clip
-	async updateClip(clip: Clip, fields: { title: string; notes: string | null; practice_date: string }) {
-		if (clip.row) await updateRows([clip.row.id], fields);
+	// Saves the date, type and tags of one clip
+	async updateClip(clip: Clip, fields: { title: string; practice_date: string; session_type: SessionType; tags: string[] }) {
+		await updateRows([clip.row.id], fields);
 		await this.load();
 	}
 
 	// Deletes one clip
 	async deleteClip(clip: Clip) {
-		// Clips without a database row can't be deleted
-		if (!clip.row) return;
-
 		// Mux videos are deleted from Mux as well
 		if (clip.row.mux_status) {
 			// The server function removes both the video and its row
@@ -185,13 +151,6 @@ async function fetchRows(): Promise<VideoRow[]> {
 		rows.push(...data);
 		if (data.length < 1000) return rows;
 	}
-}
-
-// Gets the list of Google Drive practices
-async function fetchDrive(): Promise<DrivePractice[]> {
-	const res = await fetch(asset('drive-practices.json'), { cache: 'no-cache' });
-	if (!res.ok) throw new Error(`drive-practices.json: HTTP ${res.status}`);
-	return res.json();
 }
 
 // Changes the given rows, and fails if the database refused

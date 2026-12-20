@@ -14,6 +14,13 @@
 	/* Page sides: room for a 240px side bar on wide screens, shrinking to 16px on phones */
 	--page-gutter: clamp(16px, calc((100vw - 700px) * 0.45), 240px);
 	--radius: 5px;
+	/* Background waves, dark green at the back to lighter green at the front, as faint tints that add up where they overlap */
+	--wave-1: color-mix(in srgb, var(--brand-deep) 3%, transparent);
+	--wave-2: color-mix(in srgb, var(--brand-deep) 4%, transparent);
+	--wave-3: color-mix(in srgb, var(--brand) 5%, transparent);
+	--wave-4: color-mix(in srgb, var(--brand) 6%, transparent);
+	/* The glow in the navbar */
+	--glow: color-mix(in srgb, var(--brand) 16%, transparent);
 	color-scheme: dark;
 }
 
@@ -27,6 +34,12 @@
 	--text: #13261b;
 	--muted: #5d6f64;
 	--danger: #c62828;
+	/* Day keeps the glow and waves clearly green */
+	--wave-1: color-mix(in srgb, var(--brand) 8%, transparent);
+	--wave-2: color-mix(in srgb, var(--brand) 10%, transparent);
+	--wave-3: color-mix(in srgb, var(--brand) 13%, transparent);
+	--wave-4: color-mix(in srgb, var(--brand) 16%, transparent);
+	--glow: color-mix(in srgb, var(--brand) 26%, transparent);
 	color-scheme: light;
 }
 
@@ -35,6 +48,7 @@
 }
 
 body {
+	position: relative; /* the page's waves are placed against it */
 	margin: 0;
 	min-height: 100vh;
 	background: var(--bg);
@@ -91,6 +105,16 @@ button {
 	border-radius: var(--radius);
 	font-size: 16px; /* 16px stops iOS from zooming on focus */
 	font-weight: 400;
+}
+/* A dropdown left on its "Any" starting value is greyed out; the choices in its list are not */
+.field select.empty {
+	color: var(--muted);
+}
+.field select option {
+	color: var(--text);
+}
+.field select option[value=''] {
+	color: var(--muted);
 }
 .primary {
 	min-height: 44px;

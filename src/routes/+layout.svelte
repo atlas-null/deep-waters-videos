@@ -2,6 +2,7 @@
 	// Styles and shared data
 	import '../app.css';
 	import { onMount } from 'svelte';
+	import Waves from '#lib/components/Waves.svelte';
 	import { library } from '#lib/library.svelte.ts';
 	import type { LayoutProps } from './$types';
 
@@ -15,4 +16,18 @@
 	});
 </script>
 
+<!-- Waves along the bottom of the page that drift as it scrolls -->
+<div class="backdrop"><Waves flow /></div>
+
 {@render children()}
+
+<style>
+	/* The waves belong to the page, not the window: they sit at its very bottom and scroll with it */
+	.backdrop {
+		position: absolute;
+		inset: auto 0 0;
+		z-index: -1;
+		pointer-events: none;
+		height: clamp(160px, 38vh, 420px);
+	}
+</style>

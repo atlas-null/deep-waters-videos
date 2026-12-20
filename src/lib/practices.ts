@@ -1,6 +1,6 @@
-// Turns database rows and the Google Drive list into the practices shown on the site.
-// Plain functions only, so the tests and the import script can use them too.
-import { mmddyy, toLocalDate } from './dates.ts';
+// Turns database rows into the practices shown on the site.
+// Plain functions only, so the tests can use them too.
+import { mmddyy, rotationCutoff, toLocalDate } from './dates.ts';
 
 // The kinds of session, with the names shown on the site
 export const TYPES = {
@@ -21,26 +21,15 @@ export interface VideoRow {
 	session_type?: SessionType | null;
 	tags?: string[] | null;
 	youtube_id: string | null;
-	drive_id?: string | null;
-	drive_folder_id?: string | null;
 	mux_playback_id?: string | null;
-	mux_status?: 'waiting' | 'processing' | 'ready' | 'errored' | null;
+	mux_status?: 'waiting' | 'processing' | 'ready' | 'errored' | 'expired' | null;
 }
 
-/** One entry of static/drive-practices.json. */
-export interface DrivePractice {
-	title: string;
-	practice_date: string;
-	folder_id: string;
-	notes?: string | null;
-	clips: { id: string; name: string }[];
-}
-
-// Where a clip plays from
+// Clips only play from Mux. "missing" ones were added as YouTube links and aren't on Mux yet;
+// "pending" ones were uploaded here and are still being processed.
 export type ClipSource =
 	| { kind: 'mux'; id: string }
-	| { kind: 'youtube'; id: string }
-	| { kind: 'drive'; id: string }
+	| { kind: 'missing' }
 	| { kind: 'pending'; failed: boolean };
 
 // One video inside a practice
@@ -49,9 +38,8 @@ export interface Clip {
 	name: string;
 	notes: string | null;
 	source: ClipSource;
-	driveId: string | null;
-	/** The database row behind this clip. Drive clips have none until they are tagged or imported. */
-	row: VideoRow | null;
+	/** The database row behind this clip. */
+	row: VideoRow;
 }
 
 // One card on the site: a practice and all of its clips
@@ -64,7 +52,6 @@ export interface Practice {
 	ownTags: string[];
 	/** Everything the practice can be filtered by: type, clip names that are categories, and ownTags. */
 	tags: string[];
-	driveFolderId: string | null;
 	clips: Clip[];
 	addedAt: string;
 }
@@ -78,17 +65,36 @@ const isFriday = (ymd: string) => toLocalDate(ymd).getDay() === 5;
 /** Fridays are open mat at the gym. */
 export const defaultTypeFor = (ymd: string): SessionType => (ymd && isFriday(ymd) ? 'openmat' : 'practice');
 
+// The choices in the admin's dropdown. Open Mat is a kind of session; the rest are practice tags.
+export const CHOICES = ['All Levels', 'Advanced', 'Wrestling', 'MMA', 'Open Mat'] as const;
+
+// The dropdown's starting value, shown greyed out as "Any": a practice with no tag. "Any" is only
+// shown beside the date (see tagLabel), so these videos never get a category of their own.
+export const ANY = '';
+
+/** What a dropdown choice (or a custom one) saves on a clip. Any saves a practice with no tags. */
+export function choiceFields(choice: string): { session_type: SessionType; tags: string[] } {
+	// Open Mat is its own kind of session, with no tag
+	if (choice === 'Open Mat') return { session_type: 'openmat', tags: [] };
+
+	// Everything else is a practice, tagged with the choice
+	return { session_type: 'practice', tags: parseTags(choice) };
+}
+
+/** The dropdown choice that matches a saved clip, for the edit form. Older clips may give back a custom text. */
+export function choiceOf(row: VideoRow): string {
+	// Open mats, then the clip's own tag
+	const type = row.session_type ?? defaultTypeFor(row.practice_date);
+	if (type === 'openmat') return 'Open Mat';
+	if (row.tags?.length) return row.tags.join(', ');
+
+	// Older clips: competitions and seminars by their name or kind, practices by their clip name, else Any
+	return stripDate(row.title) || (type === 'practice' ? ANY : TYPES[type]);
+}
+
 /** "11/30/26 Advanced" -> "Advanced" */
 export const stripDate = (title: string) =>
 	title.replace(/^\s*\d{1,2}\/\d{1,2}\/\d{2,4}\s*[-–—:]?\s*/, '').trim();
-
-// Works out the session type of a Drive folder from its name
-export function driveType(p: Pick<DrivePractice, 'title' | 'practice_date'>): SessionType {
-	if (/open mat/i.test(p.title)) return 'openmat';
-	if (/seminar/i.test(p.title)) return 'seminar';
-	if (/practice/i.test(p.title)) return defaultTypeFor(p.practice_date);
-	return 'event';
-}
 
 /** Splits "knee cut, Sparring" into tidy tags: trimmed, no repeats, at most 40 characters each. */
 export function parseTags(input: string): string[] {
@@ -114,12 +120,11 @@ function clipCategory(name: string): string | null {
 	return CLIP_CATEGORIES.find((c) => c.toLowerCase() === plain) ?? null;
 }
 
-/** Mux when it's ready, otherwise wherever the clip lived before. */
-function sourceOf(row: VideoRow | null, driveId: string | null): ClipSource {
-	if (row?.mux_status === 'ready' && row.mux_playback_id) return { kind: 'mux', id: row.mux_playback_id };
-	if (row?.youtube_id) return { kind: 'youtube', id: row.youtube_id };
-	if (driveId) return { kind: 'drive', id: driveId };
-	return { kind: 'pending', failed: row?.mux_status === 'errored' };
+// Works out whether a clip is ready to play
+function sourceOf(row: VideoRow): ClipSource {
+	if (row.mux_status === 'ready' && row.mux_playback_id) return { kind: 'mux', id: row.mux_playback_id };
+	if (row.youtube_id) return { kind: 'missing' };
+	return { kind: 'pending', failed: row.mux_status === 'errored' };
 }
 
 /**
@@ -132,7 +137,7 @@ export const tagLabel = (p: Practice) =>
 // Adds the tags and the date added to a practice
 function finish(p: Omit<Practice, 'ownTags' | 'tags' | 'addedAt'>): Practice {
 	// The database rows behind the clips
-	const rows = p.clips.flatMap((c) => (c.row ? [c.row] : []));
+	const rows = p.clips.map((c) => c.row);
 
 	// Tags typed by the admin, and tags taken from clip names
 	const ownTags = uniqueTags(rows.flatMap((r) => r.tags ?? []));
@@ -148,46 +153,11 @@ function finish(p: Omit<Practice, 'ownTags' | 'tags' | 'addedAt'>): Practice {
 }
 
 /** Builds the practice list, newest first. */
-export function buildPractices(rows: VideoRow[], drive: DrivePractice[]): Practice[] {
-	// Look up database rows by their Drive file, and remember which ones get used
-	const byDriveId = new Map(rows.flatMap((r) => (r.drive_id ? [[r.drive_id, r] as const] : [])));
-	const used = new Set<string>();
+export function buildPractices(rows: VideoRow[]): Practice[] {
+	// Videos with the same date and type are one practice, with the oldest upload first
 	const practices: Practice[] = [];
-
-	// Google Drive folders: each folder is one practice
-	for (const d of drive) {
-		// Match every clip with its database row, if it has one
-		const clips = d.clips.map((c, i): Clip => {
-			const row = byDriveId.get(c.id) ?? null;
-			if (row) used.add(row.id);
-			return {
-				key: c.id,
-				name: row?.title || `Clip ${i + 1}`,
-				notes: row?.notes ?? null,
-				source: sourceOf(row, c.id),
-				driveId: c.id,
-				row
-			};
-		});
-
-		// Add the finished practice
-		practices.push(
-			finish({
-				key: `drive-${d.folder_id}`,
-				title: d.title,
-				date: d.practice_date,
-				type: clips.find((c) => c.row?.session_type)?.row?.session_type ?? driveType(d),
-				driveFolderId: d.folder_id,
-				clips
-			})
-		);
-	}
-
-	// Everything else: videos with the same date and type are one practice.
 	const groups = new Map<string, VideoRow[]>();
-	const oldestFirst = rows
-		.filter((r) => !used.has(r.id))
-		.sort((a, b) => a.created_at.localeCompare(b.created_at));
+	const oldestFirst = [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
 	// Sort each row into the group for its date and type
 	for (const r of oldestFirst) {
@@ -210,13 +180,12 @@ export function buildPractices(rows: VideoRow[], drive: DrivePractice[]): Practi
 				title: `${mmddyy(date)} ${named || TYPES[type]}`,
 				date,
 				type,
-				driveFolderId: null,
 				clips: group.map((row, i) => ({
 					key: row.id,
-					name: stripDate(row.title) || `Clip ${i + 1}`,
+					// Older clips have a name after the date; newer ones are named by their tag
+					name: stripDate(row.title) || row.tags?.[0] || `Clip ${i + 1}`,
 					notes: row.notes,
-					source: sourceOf(row, row.drive_id ?? null),
-					driveId: row.drive_id ?? null,
+					source: sourceOf(row),
 					row
 				}))
 			})
@@ -227,8 +196,14 @@ export function buildPractices(rows: VideoRow[], drive: DrivePractice[]): Practi
 	return practices.sort((a, b) => b.date.localeCompare(a.date) || b.addedAt.localeCompare(a.addedAt));
 }
 
+/** Keeps the last 3 months, counted back from the newest practice. */
+export function inRotation(practices: Practice[]): Practice[] {
+	const cutoff = rotationCutoff(practices.map((p) => p.date));
+	return practices.filter((p) => p.date >= cutoff);
+}
+
 /** Visitors don't see clips that are still uploading or processing. */
-export function playableOnly(practices: Practice[]): Practice[] {
+export function withoutPending(practices: Practice[]): Practice[] {
 	// Drop unfinished clips, then drop practices with nothing left
 	return practices
 		.map((p) => ({ ...p, clips: p.clips.filter((c) => c.source.kind !== 'pending') }))
